@@ -214,6 +214,23 @@ body.fs-on{overflow:hidden;overscroll-behavior:none}
 #zTheme{font-size:17px;line-height:1}
 @media (max-width:860px){ .stat3 .si3{padding:8px 6px} }
 #zHide svg{display:block;margin:auto}
+
+/* ---- (08/12/2026) ô "Tên piping support": danh sách xổ ra để chọn (thay <datalist>) ---- */
+.clr-wrap.dd-on input{padding-right:78px !important}
+.dd3{position:absolute;right:40px;top:50%;transform:translateY(-50%);width:32px;height:32px;border:0;border-radius:50%;background:none;color:var(--muted);font-size:13px;line-height:1;cursor:pointer;display:grid;place-items:center}
+.dd3:hover{background:var(--line);color:var(--ink)}
+.dd3.on{color:var(--hot)}
+.sr3{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.sr3 .hint3{font-size:12.5px;color:var(--muted);line-height:1.45}
+.res3{border:1px solid var(--line);border-radius:6px;max-height:min(52vh,420px);overflow:auto;background:var(--panel)}
+.res3 .gh3{position:sticky;top:0;background:var(--paper);font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:5px 10px;border-bottom:1px solid var(--line)}
+.res3 .it3{display:flex;gap:10px;align-items:center;padding:8px 10px;cursor:pointer;border-bottom:1px solid var(--line)}
+.res3 .it3:hover,.res3 .it3.on{background:var(--paper)}
+.res3 .sd3{flex:0 0 auto;width:14px;height:14px;border-radius:3px;border:1px solid rgba(0,0,0,.25)}
+.res3 .nm3{font-family:var(--f-mono);font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.res3 .more3,.res3 .nil3{padding:8px 10px;font-size:12.5px;color:var(--muted)}
+.res3 .more3{cursor:pointer;text-decoration:underline}
+@media (max-width:860px){ .res3 .it3{padding:11px 10px} .dd3{width:36px;height:36px} }
 </style>
 
 </head>
@@ -1005,11 +1022,11 @@ void main(){
     // (08/12/2026) "đã có bản vẽ" = có bản vẽ cutting (có trong sheet DATA của file control).
     // Support mới chỉ được phát hành ở sheet issued, chưa vào cutting plan -> mã 0, xám.
     {k:0, n:'Chưa có bản vẽ cutting',               css:'#808080'},
-    {k:1, n:'Đã có bản vẽ cutting · chưa chế tạo',  css:'#00B7EB'},
-    {k:2, n:'Fit-up completed',                     css:'#00A000'},
-    {k:3, n:'Welding completed',                    css:'#800080'},
-    {k:4, n:'Sent to painting WS',                  css:'#FF2BD6'},
-    {k:5, n:'Released from painting WS',            css:'#8B4513'},
+    {k:1, n:'Đã có bản vẽ cutting',                 css:'#00B7EB'},
+    {k:2, n:'WS Fit-up completed',                  css:'#00A000'},
+    {k:3, n:'WS Welding completed',                 css:'#800080'},
+    {k:4, n:'IRN painting',                         css:'#FF2BD6'},
+    {k:5, n:'Nhận lại sau sơn',                     css:'#8B4513'},
     {k:6, n:'Site fit-up completed',                css:'#99FF00'},
     {k:7, n:'Site welding completed',               css:'#FFFF00'},
     // (08/12/2026) BỎ chức năng HOLD (tô đỏ support chờ lắp thiết bị) theo yêu cầu người dùng.
@@ -1069,9 +1086,16 @@ void main(){
   function statLine(name){
     if (!st.stat) return '';
     const r=st.stat.get(String(name).replace(/^\//,'').toUpperCase()), k=statCode(r), s=STAT[k];
-    const steps=r?[['Cắt',r[2]],['Fit-up WS',r[3]],['Hàn WS',r[4]],['Gửi sơn',r[5]],['Ra sơn',r[6]],['Fit-up site',r[7]],['Hàn site',r[8]]].filter(x=>x[1]):[];
+    // (08/12/2026) CHỈ ghi ngày của mốc mới nhất đã đạt, không liệt kê cả quá trình (trên điện thoại dài quá).
+    // Dòng STATUS: [tên, mã, cắt, fit-up WS, hàn WS, gửi sơn, ra sơn, fit-up site, hàn site]
+    const COT={7:8, 6:7, 5:6, 4:5, 3:4, 2:3};
+    let d='';
+    if (r){
+      if (COT[k]!=null) d=fmtD(r[COT[k]]);
+      else if (k===1 && r[2]) d='Cắt '+fmtD(r[2]);   // chưa chế tạo nhưng đã cắt: ghi rõ đó là ngày cắt
+    }
     return `<div class="st3"><span class="sw" style="background:${s.css}"></span><b style="color:inherit">${esc(s.n)}</b>`+
-      (steps.length?` <span style="color:var(--muted)">· ${steps.map(x=>esc(x[0])+' '+esc(fmtD(x[1]))).join(' · ')}</span>`:'')+`</div>`;
+      (d?` <span style="color:var(--muted)">· ${esc(d)}</span>`:'')+`</div>`;
   }
   function clipBox(){
     const b=st.band, o=st.org;
@@ -1582,7 +1606,93 @@ void main(){
       SUPS.length=0; for (const r of rows) SUPS.push(r);
       $('supList').innerHTML=SUPS.map(r=>`<option value="${esc(r[0])}">`).join('');
       st.supInfo=rows.length; try{ draw(); }catch(e){}
+      try{ if (st.srRefresh) st.srRefresh(); }catch(e){}   // danh sách xổ đã mở thì dựng lại theo dữ liệu mới
     }catch(e){ console.warn('Không tải được danh sách support từ bản vẽ', e); }
+  })();
+
+  /* ---------- (08/12/2026) Ô "Tên piping support": danh sách XỔ RA ĐỂ CHỌN (kiểu bản Piping Spool) ----------
+     Thay cho gợi ý mặc định của trình duyệt (<datalist>): bấm vào ô hoặc nút ▾ là xổ cả danh sách,
+     gõ để lọc, ↑↓ di chuyển, Enter chọn, Esc đóng. Mỗi dòng kèm màu + tên tình trạng và tọa độ.
+     Nguồn: SUPS (3d/SUP.bin, hoặc danh sách của trang 2D khi chưa có SUP.bin). Dòng: [tên, "rev N", N, W, U]. */
+  (function(){
+    const inp=$('iName'); if(!inp) return;
+    const field=inp.closest('.field'); if(!field) return;
+    inp.removeAttribute('list');                       // tắt dropdown mặc định của trình duyệt
+    const wrap=inp.closest('.clr-wrap')||field;
+    wrap.classList.add('dd-on');
+    const btn=document.createElement('button');
+    btn.type='button'; btn.className='dd3'; btn.id='bDd'; btn.textContent='▾';
+    btn.title='Xem danh sách support'; btn.setAttribute('aria-label','Xem danh sách support');
+    wrap.appendChild(btn);
+    const box=document.createElement('div'); box.className='sr3';
+    box.innerHTML='<div class="hint3"></div><div class="res3" role="listbox" hidden></div>';
+    field.appendChild(box);
+    const res=box.querySelector('.res3'), hint=box.querySelector('.hint3');
+    const LIM=300;
+    let items=[], act=-1, open=false, all=false, bypass=false;   // bypass: nút ▾ xổ cả danh sách, bỏ qua chữ đang có trong ô
+
+    const key=s=>String(s||'').toUpperCase().replace(/^\//,'').replace(/["\s]/g,'');
+    const score=(k,q)=>k===q?0:(k.startsWith(q)?1:(k.endsWith(q)||k.includes('-'+q)?2:3));
+    function list(){
+      const q=bypass?'':key(inp.value.trim());
+      const L=SUPS.filter(r=>r&&r[0]);
+      if (!q) return L.slice().sort((a,b)=>String(a[0]).localeCompare(String(b[0])));
+      return L.map(r=>[key(r[0]),r]).filter(a=>a[0].includes(q))
+              .map(a=>[score(a[0],q),a[0],a[1]])
+              .sort((a,b)=>a[0]-b[0]||a[1].length-b[1].length||a[1].localeCompare(b[1]))
+              .map(a=>a[2]);
+    }
+    const statOf=name=>{ if(!st.stat) return null; return STAT[statCode(st.stat.get(String(name).replace(/^\//,'').toUpperCase()))]; };
+    // (08/12/2026) mỗi dòng CHỈ hiện tên support (trên điện thoại dòng dài rất khó chọn).
+    // Tình trạng vẫn nhận ra qua ô màu bên trái; tên tình trạng để ở tooltip.
+    function row(r,j){
+      const s=statOf(r[0]);
+      return `<div class="it3${j===act?' on':''}" role="option" data-j="${j}"${s?` title="${esc(s.n)}"`:''}>`+
+        `<span class="sd3" style="background:${s?s.css:'transparent'}"></span>`+
+        `<span class="nm3">${esc(String(r[0]))}</span></div>`;
+    }
+    function render(){
+      if (!open){ res.hidden=true; hint.textContent=''; btn.classList.remove('on'); return; }
+      btn.classList.add('on');
+      const L=list(), loc=bypass?'':inp.value.trim();
+      items=L.slice(0, all?L.length:LIM);
+      let h=`<div class="gh3">Support (${L.length.toLocaleString('en-US')})${bypass?' · cả danh sách':''}</div>`;
+      h+=items.map((r,j)=>row(r,j)).join('');
+      if (L.length>items.length) h+=`<div class="more3">+ ${(L.length-items.length).toLocaleString('en-US')} support nữa · bấm để xem hết</div>`;
+      res.innerHTML=L.length?h:'<div class="nil3">Không có support nào khớp. Bấm nút ▾ để xem cả danh sách.</div>';
+      res.hidden=false;
+      hint.innerHTML=loc?'':'Bấm để chọn, hoặc gõ để lọc nhanh.';
+      res.querySelectorAll('.it3').forEach(el=>el.onclick=()=>pick(items[+el.dataset.j]));
+      const mr=res.querySelector('.more3'); if (mr) mr.onclick=()=>{ all=true; render(); };
+    }
+    function close(){ open=false; act=-1; all=false; bypass=false; render(); }
+    function pick(r){
+      if (!r) return;
+      const p={name:String(r[0]), W:+r[3], N:+r[2], U:(r[4]==null||r[4]==='')?null:+r[4]};
+      inp.value=p.name; S.src='name';
+      try{ updClr(); }catch(e){}
+      fillInputs(p); addPoint(p);
+      close();
+    }
+    st.srRefresh=()=>{ if (open) render(); };
+    inp.addEventListener('focus',()=>{ open=true; act=-1; all=false; render(); });
+    inp.addEventListener('click',()=>{ if(!open){ open=true; act=-1; render(); } });
+    inp.addEventListener('input',()=>{ open=true; act=-1; all=false; bypass=false; render(); });   // gõ thì lọc lại
+    inp.addEventListener('keydown',e=>{
+      if (!open||res.hidden) return;
+      if (e.key==='ArrowDown'||e.key==='ArrowUp'){ e.preventDefault();
+        act=Math.max(0,Math.min(items.length-1,act+(e.key==='ArrowDown'?1:-1))); render();
+        const el=res.querySelector('.it3.on'); if(el) el.scrollIntoView({block:'nearest'}); }
+      else if (e.key==='Enter'){ if(items.length){ e.preventDefault(); e.stopImmediatePropagation(); pick(items[act>=0?act:0]); } }
+      else if (e.key==='Escape'){ e.stopImmediatePropagation(); close(); }
+    },true);
+    // nút ▾: luôn xổ CẢ danh sách (kể cả khi trong ô đang có chữ), bấm lại để đóng
+    btn.onclick=()=>{ if (open && bypass) { close(); return; }
+      open=true; bypass=true; act=-1; all=false; render();
+      try{ inp.focus({preventScroll:true}); }catch(e){ inp.focus(); }
+      bypass=true; render(); };
+    document.addEventListener('pointerdown',e=>{ if(!field.contains(e.target)) close(); });
+    try{ $('bClr').addEventListener('click',()=>{ act=-1; all=false; if(open) render(); }); }catch(e){}
   })();
 
   /* ---------- (08/12/2026) đã bỏ chữ " HOLD" sau tên support trên bản vẽ 2D cùng với chức năng HOLD ---------- */
@@ -1594,7 +1704,13 @@ void main(){
     if (!statEl){ const first=document.querySelector('aside.console .b-in'); if(!first) return;
       statEl=document.createElement('section'); statEl.className='box stat3'; first.parentNode.insertBefore(statEl, first.nextSibling); }
     statEl.hidden = S.mode!=='3d';
-    const c=st.ch.X, cnt=k=>(c&&c.sb)?c.sb[k].objs:null;
+    // (08/12/2026) Con số bên phải là LŨY KẾ: số support đã đạt mức này TRỞ LÊN (gồm cả các bước sau đã xong),
+    // không phải số support đang dừng đúng ở mức đó. Ví dụ "Đã có bản vẽ cutting" = tất cả support có bản vẽ cutting.
+    // Riêng mã 0 (chưa có bản vẽ cutting) đứng ngoài, không cộng dồn.
+    const c=st.ch.X;
+    const cnt=k=>{ if(!(c&&c.sb)) return null;
+      if (k===0) return c.sb[0].objs;
+      let s=0; for (let i=k;i<STAT.length;i++) s+=c.sb[i].objs; return s; };
     if (!st.stat){ statEl.innerHTML='<h2>Tình trạng support</h2><div class="hint3">'+(st.idx?'Chưa có dữ liệu tình trạng trong bản này (chạy monitoring\\Cap_nhat_Monitoring.ps1).':'Bật chế độ 3D để xem.')+'</div>'; return; }
     const tot=c&&c.sb?c.sb.reduce((s,x)=>s+x.objs,0):0;
     statEl.innerHTML=`<h2>Tình trạng support</h2>`+
@@ -1602,6 +1718,7 @@ void main(){
       `<div class="sl3">${STAT.map(s=>`<label class="si3"><input type="checkbox" data-k="${s.k}" ${st.statShow.has(s.k)?'checked':''} ${st.statOn?'':'disabled'}>`+
         `<span class="sw" style="background:${s.css}"></span><span>${esc(s.n)}</span><small>${cnt(s.k)==null?'…':cnt(s.k).toLocaleString('en-US')}</small></label>`).join('')}</div>`+
       `<div class="btns"><button type="button" class="btn" id="stAll">Chọn hết</button><button type="button" class="btn" id="stNone">Bỏ hết</button></div>`+
+      `<div class="hint3">Số bên phải là lũy kế: đã đạt mức đó <b>trở lên</b> (tính cả các bước sau đã xong). Ô tích chỉ chọn màu hiện trên 3D.</div>`+
       `<div class="hint3">Dữ liệu: ${esc(st.statInfo.file||'')} · ngày ${esc(fmtD(st.statInfo.date))}${tot?` · ${tot.toLocaleString('en-US')} support trong model`:''}</div>`;
     const upd=()=>{ saveStat(); legend(); st.dirty=true; loop(); };
     $('stOn').onchange=e=>{ st.statOn=e.target.checked?1:0; renderStat(); upd(); };
