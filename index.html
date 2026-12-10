@@ -215,6 +215,29 @@ body.fs-on{overflow:hidden;overscroll-behavior:none}
 @media (max-width:860px){ .stat3 .si3{padding:8px 6px} }
 #zHide svg{display:block;margin:auto}
 
+/* ---- (10/12/2026) bỏ nút "Nhiều support": luôn hiện sẵn mục tìm nhiều support ở dưới ---- */
+#bMore{display:none !important}
+#more{display:flex !important;flex-direction:column;gap:12px}
+
+/* ---- (10/12/2026) lớp xem bản vẽ (ảnh .webp vẽ sẵn từ PDF) ---- */
+body.dwgopen{overflow:hidden}
+.dwg3{position:fixed;inset:0;z-index:200;background:var(--panel);display:flex;flex-direction:column}
+.dwg3[hidden]{display:none !important}
+.dwgbar{display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--paper);flex:0 0 auto}
+.dwgnm{font-family:var(--f-mono);font-size:14px;font-weight:700;color:var(--hot);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dwgsub{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dwgsp{flex:1 1 auto;min-width:4px}
+.dwgpg{font-family:var(--f-mono);font-size:13px;color:var(--muted);min-width:34px;text-align:center}
+.dwgb{min-width:38px;height:38px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px;font-size:17px;line-height:1;cursor:pointer}
+.dwgb:hover{background:var(--line)}
+.dwgb[hidden]{display:none}
+.dwgx{color:#fff;background:var(--hot);border-color:var(--hot)}
+.dwgwrap{flex:1 1 auto;overflow:auto;background:#555;display:block;text-align:center;-webkit-overflow-scrolling:touch;touch-action:pan-x pan-y pinch-zoom}
+.dwgimg{display:inline-block;width:100%;max-width:100%;background:#fff;vertical-align:top}
+.dwgimg[hidden]{display:none}
+.dwgmsg{color:#fff;font-size:14px;padding:24px 12px}
+@media (max-width:860px){ .dwgnm{font-size:13px} .dwgsub{display:none} .dwgb{min-width:40px;height:40px} }
+
 /* ---- (08/12/2026) ô "Tên piping support": danh sách xổ ra để chọn (thay <datalist>) ---- */
 .clr-wrap.dd-on input{padding-right:78px !important}
 .dd3{position:absolute;right:40px;top:50%;transform:translateY(-50%);width:32px;height:32px;border:0;border-radius:50%;background:none;color:var(--muted);font-size:13px;line-height:1;cursor:pointer;display:grid;place-items:center}
@@ -281,8 +304,8 @@ body.fs-on{overflow:hidden;overscroll-behavior:none}
         <div class="field"><label class="fl" for="iU">U / EL (mm)</label><input type="number" id="iU" placeholder="U / EL" inputmode="decimal" step="any" enterkeyhint="go"></div>
       </div>
       <div class="btns">
-        <button class="btn go" id="bGo">Tìm kiếm</button>
-        <button class="btn" id="bMore" aria-expanded="false">Nhiều support ▾</button>
+        <button class="btn go" id="bGo">Toạ Độ</button>
+        <button class="btn" id="bMore" aria-expanded="false" hidden>Nhiều support ▾</button><button class="btn" id="bDwg" type="button" title="Xem bản vẽ của support đang chọn">Bản Vẽ</button>
       </div>
     </section>
     <div class="more" id="more">
@@ -1697,6 +1720,110 @@ void main(){
 
   /* ---------- (08/12/2026) đã bỏ chữ " HOLD" sau tên support trên bản vẽ 2D cùng với chức năng HOLD ---------- */
   (async()=>{ try{ if(!st.stat) await loadStatus(); if(S.mode!=='3d') draw(); }catch(e){} })();
+
+  /* ---------- (10/12/2026) NÚT "BẢN VẼ": xem bản vẽ support ngay trong trang ----------
+     Bản vẽ gốc là PDF (1029 file ~ 501 MB) nên KHÔNG đưa lên web. support\RenderBanVe_TrinhDuyet.ps1
+     dùng PDF.js vẽ sẵn từng trang ra ảnh .webp (2000 px, ~90 KB/bản) -> thư mục dwg\.
+     Ảnh hiện được trên mọi thiết bị (iPad/iPhone không nhúng được PDF) và nhẹ hơn PDF ~82%.
+     dwg\dwg.json: { built, items: { "<TÊN SUPPORT>": { r:"rev N", p:<số trang> } } } */
+  (function(){
+    const btn = $('bDwg'); if (!btn) return;
+    let man = null, manErr = false;        // manifest, chỉ tải 1 lần khi bấm nút
+    let cur = { name:'', page:1, pages:1, zoom:1 };
+
+    async function manifest(){
+      if (man || manErr) return man;
+      try { const r = await fetch('dwg/dwg.json', {cache:'no-store'}); if (!r.ok) throw 0; man = await r.json(); }
+      catch(e){ manErr = true; }
+      return man;
+    }
+    const key = s => String(s||'').replace(/^\//,'').trim().toUpperCase();
+    function tenDangChon(){
+      const v = ($('iName') && $('iName').value || '').trim(); if (v) return v;
+      const p = (typeof S !== 'undefined' && S.pts) ? S.pts[S.act] : null; if (p && p.name) return p.name;
+      if (st.sel && st.sel.k === 'X'){ const c = st.ch.X; if (c && c.meta) return c.meta.name[st.sel.i] || ''; }
+      return '';
+    }
+
+    // lớp xem bản vẽ
+    const ov = document.createElement('div');
+    ov.className = 'dwg3'; ov.hidden = true;
+    ov.innerHTML =
+      '<div class="dwgbar">' +
+        '<b class="dwgnm"></b><span class="dwgsub"></span>' +
+        '<span class="dwgsp"></span>' +
+        '<button type="button" class="dwgb" data-a="prev" title="Trang trước">‹</button>' +
+        '<span class="dwgpg"></span>' +
+        '<button type="button" class="dwgb" data-a="next" title="Trang sau">›</button>' +
+        '<button type="button" class="dwgb" data-a="out" title="Thu nhỏ">−</button>' +
+        '<button type="button" class="dwgb" data-a="in" title="Phóng to">+</button>' +
+        '<button type="button" class="dwgb" data-a="fit" title="Vừa màn hình">⤢</button>' +
+        '<button type="button" class="dwgb dwgx" data-a="close" title="Đóng">✕</button>' +
+      '</div>' +
+      '<div class="dwgwrap"><img class="dwgimg" alt=""><div class="dwgmsg"></div></div>';
+    document.body.appendChild(ov);
+    const wrap = ov.querySelector('.dwgwrap'), img = ov.querySelector('.dwgimg'), msg = ov.querySelector('.dwgmsg');
+
+    const srcOf = (n, p) => 'dwg/' + encodeURIComponent(n + (p > 1 ? '_' + p : '')) + '.webp';
+    function applyZoom(){
+      img.style.width = cur.zoom <= 1 ? '100%' : (cur.zoom * 100) + '%';
+      img.style.maxWidth = cur.zoom <= 1 ? '100%' : 'none';
+      ov.querySelector('.dwgpg').textContent = cur.pages > 1 ? (cur.page + '/' + cur.pages) : '';
+      ov.querySelectorAll('[data-a="prev"],[data-a="next"]').forEach(b => b.hidden = cur.pages < 2);
+    }
+    function show(p){
+      cur.page = Math.min(Math.max(1, p), cur.pages);
+      msg.textContent = 'Đang mở bản vẽ…';
+      img.hidden = true;
+      img.onload = () => { img.hidden = false; msg.textContent = ''; wrap.scrollTop = 0; wrap.scrollLeft = 0; };
+      img.onerror = () => { img.hidden = true; msg.textContent = 'Không mở được trang này của bản vẽ.'; };
+      img.src = srcOf(cur.name, cur.page);
+      applyZoom();
+    }
+    async function open(){
+      const nm = tenDangChon();
+      if (!nm){ toast('Chọn một support trước (gõ tên hoặc bấm trên mô hình).'); return; }
+      const m = await manifest();
+      const k = key(nm);
+      const it = m && m.items ? (m.items[k] || null) : null;
+      if (!m){ toast('Bản này chưa kèm bản vẽ (thiếu thư mục dwg).'); return; }
+      if (!it){ toast('Chưa có bản vẽ cho ' + nm); return; }
+      cur = { name: k, page: 1, pages: +it.p || 1, zoom: 1 };
+      ov.querySelector('.dwgnm').textContent = k;
+      ov.querySelector('.dwgsub').textContent = (it.r ? ' · ' + it.r : '') + (m.built ? ' · ' + m.built : '');
+      ov.hidden = false; document.body.classList.add('dwgopen');
+      show(1);
+    }
+    function close(){ ov.hidden = true; document.body.classList.remove('dwgopen'); img.removeAttribute('src'); }
+
+    btn.addEventListener('click', open);
+    ov.addEventListener('click', e => {
+      const b = e.target.closest('[data-a]'); if (!b) return;
+      const a = b.dataset.a;
+      if (a === 'close') close();
+      else if (a === 'prev') show(cur.page - 1);
+      else if (a === 'next') show(cur.page + 1);
+      else if (a === 'in'){ cur.zoom = Math.min(6, cur.zoom * 1.5); applyZoom(); }
+      else if (a === 'out'){ cur.zoom = Math.max(1, cur.zoom / 1.5); applyZoom(); }
+      else if (a === 'fit'){ cur.zoom = 1; applyZoom(); }
+    });
+    document.addEventListener('keydown', e => {
+      if (ov.hidden) return;
+      if (e.key === 'Escape') close();
+      else if (e.key === 'ArrowLeft') show(cur.page - 1);
+      else if (e.key === 'ArrowRight') show(cur.page + 1);
+    });
+    // bấm đúp / chạm hai lần để phóng to nhanh
+    img.addEventListener('dblclick', () => { cur.zoom = cur.zoom > 1 ? 1 : 2.5; applyZoom(); });
+    // kéo để di chuyển khi đang phóng to
+    let drag = null;
+    wrap.addEventListener('pointerdown', e => { if (cur.zoom <= 1) return;
+      drag = { x:e.clientX, y:e.clientY, l:wrap.scrollLeft, t:wrap.scrollTop }; wrap.setPointerCapture(e.pointerId); });
+    wrap.addEventListener('pointermove', e => { if (!drag) return;
+      wrap.scrollLeft = drag.l - (e.clientX - drag.x); wrap.scrollTop = drag.t - (e.clientY - drag.y); });
+    wrap.addEventListener('pointerup', () => { drag = null; });
+    wrap.addEventListener('pointercancel', () => { drag = null; });
+  })();
 
   /* ---------- cột trái: mục "Tình trạng support" (20/11/2026) ---------- */
   let statEl=null;
