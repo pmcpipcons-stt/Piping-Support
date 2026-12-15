@@ -1731,12 +1731,25 @@ void main(){
     let man = null, manErr = false;        // manifest, chỉ tải 1 lần khi bấm nút
     let cur = { name:'', page:1, pages:1, zoom:1 };
 
+    /* (15/12/2026) ẢNH BẢN VẼ MÃ HÓA: repo GitHub công khai nên ảnh dwg\ không còn để trần.
+       support\MaHoa_BanVe.ps1: mỗi ảnh -> dwg/<mã>[_trang].bin = IV(12)|AES-GCM(webp) bằng KHÓA ẢNH;
+       khóa ảnh + danh mục nằm trong khối 3D "DWGM" (bản web: mã hóa bằng mật khẩu như các khối khác).
+       DWGM = { built, k:<khóa ảnh base64>, items:{ "<TÊN>":{ r:"rev N", p:<số trang>, i:"<mã>" } } } */
     async function manifest(){
       if (man || manErr) return man;
-      try { const r = await fetch('dwg/dwg.json', {cache:'no-store'}); if (!r.ok) throw 0; man = await r.json(); }
-      catch(e){ manErr = true; }
+      try {
+        const idx = await ensureIndex(), info = idx.chunks.find(x => x.d === 'DWGM'); if (!info) throw 0;
+        let ab = await getFile(info.f);
+        if (st.key){ const u = new Uint8Array(ab); ab = await crypto.subtle.decrypt({name:'AES-GCM', iv:u.slice(0,12)}, st.key, u.slice(12)); }
+        ab = await new Response(new Blob([ab]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+        const o = JSON.parse(new TextDecoder().decode(ab));
+        o.key = await crypto.subtle.importKey('raw', b64(o.k), {name:'AES-GCM'}, false, ['decrypt']); delete o.k;
+        man = o;
+      } catch(e){ console.warn('Không tải được danh mục bản vẽ', e); manErr = true; }
       return man;
     }
+    let imgUrl = null, imgTok = 0;
+    function freeImg(){ if (imgUrl){ URL.revokeObjectURL(imgUrl); imgUrl = null; } }
     const key = s => String(s||'').replace(/^\//,'').trim().toUpperCase();
     function tenDangChon(){
       const v = ($('iName') && $('iName').value || '').trim(); if (v) return v;
@@ -1764,21 +1777,32 @@ void main(){
     document.body.appendChild(ov);
     const wrap = ov.querySelector('.dwgwrap'), img = ov.querySelector('.dwgimg'), msg = ov.querySelector('.dwgmsg');
 
-    const srcOf = (n, p) => 'dwg/' + encodeURIComponent(n + (p > 1 ? '_' + p : '')) + '.webp';
+    const srcOf = (id, p) => 'dwg/' + encodeURIComponent(id + (p > 1 ? '_' + p : '')) + '.bin';
     function applyZoom(){
       img.style.width = cur.zoom <= 1 ? '100%' : (cur.zoom * 100) + '%';
       img.style.maxWidth = cur.zoom <= 1 ? '100%' : 'none';
       ov.querySelector('.dwgpg').textContent = cur.pages > 1 ? (cur.page + '/' + cur.pages) : '';
       ov.querySelectorAll('[data-a="prev"],[data-a="next"]').forEach(b => b.hidden = cur.pages < 2);
     }
-    function show(p){
+    async function show(p){
       cur.page = Math.min(Math.max(1, p), cur.pages);
       msg.textContent = 'Đang mở bản vẽ…';
       img.hidden = true;
-      img.onload = () => { img.hidden = false; msg.textContent = ''; wrap.scrollTop = 0; wrap.scrollLeft = 0; };
-      img.onerror = () => { img.hidden = true; msg.textContent = 'Không mở được trang này của bản vẽ.'; };
-      img.src = srcOf(cur.name, cur.page);
       applyZoom();
+      const tok = ++imgTok;
+      try {
+        const r = await fetch(srcOf(cur.id, cur.page)); if (!r.ok) throw new Error('HTTP ' + r.status);
+        const u = new Uint8Array(await r.arrayBuffer());
+        const pt = await crypto.subtle.decrypt({name:'AES-GCM', iv:u.slice(0,12)}, man.key, u.slice(12));
+        if (tok !== imgTok) return;                      // đã chuyển trang/bản vẽ khác trong lúc tải
+        freeImg(); imgUrl = URL.createObjectURL(new Blob([pt], {type:'image/webp'}));
+        img.onload = () => { img.hidden = false; msg.textContent = ''; wrap.scrollTop = 0; wrap.scrollLeft = 0; };
+        img.onerror = () => { img.hidden = true; msg.textContent = 'Không mở được trang này của bản vẽ.'; };
+        img.src = imgUrl;
+      } catch(e){
+        if (tok !== imgTok) return;
+        img.hidden = true; msg.textContent = 'Không mở được trang này của bản vẽ.';
+      }
     }
     async function open(){
       const nm = tenDangChon();
@@ -1786,15 +1810,15 @@ void main(){
       const m = await manifest();
       const k = key(nm);
       const it = m && m.items ? (m.items[k] || null) : null;
-      if (!m){ toast('Bản này chưa kèm bản vẽ (thiếu thư mục dwg).'); return; }
+      if (!m){ toast('Bản này chưa kèm bản vẽ (thiếu danh mục bản vẽ).'); return; }
       if (!it){ toast('Chưa có bản vẽ cho ' + nm); return; }
-      cur = { name: k, page: 1, pages: +it.p || 1, zoom: 1 };
+      cur = { name: k, id: it.i, page: 1, pages: +it.p || 1, zoom: 1 };
       ov.querySelector('.dwgnm').textContent = k;
       ov.querySelector('.dwgsub').textContent = (it.r ? ' · ' + it.r : '') + (m.built ? ' · ' + m.built : '');
       ov.hidden = false; document.body.classList.add('dwgopen');
       show(1);
     }
-    function close(){ ov.hidden = true; document.body.classList.remove('dwgopen'); img.removeAttribute('src'); }
+    function close(){ ov.hidden = true; document.body.classList.remove('dwgopen'); imgTok++; img.removeAttribute('src'); freeImg(); }
 
     btn.addEventListener('click', open);
     ov.addEventListener('click', e => {
