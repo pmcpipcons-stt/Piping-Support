@@ -254,6 +254,12 @@ body.dwgopen{overflow:hidden}
 .res3 .more3,.res3 .nil3{padding:8px 10px;font-size:12.5px;color:var(--muted)}
 .res3 .more3{cursor:pointer;text-decoration:underline}
 @media (max-width:860px){ .res3 .it3{padding:11px 10px} .dd3{width:36px;height:36px} }
+/* (16/12/2026) ô Tìm nhiều support: dấu ✕ trong ô thay cho nút "Xóa"; nút "In layout" */
+.mclr{position:relative;display:block}
+.mclr textarea{width:100%;padding-right:42px !important}
+.mclr .clr{top:6px;transform:none}
+#bMClr{display:none !important}
+#bMPrint:disabled{opacity:.55;cursor:wait}
 </style>
 
 </head>
@@ -313,12 +319,12 @@ body.dwgopen{overflow:hidden}
         <h2>Tìm nhiều support</h2>
         <div class="field">
           <label class="fl" for="iMulti">Danh sách support (mỗi dòng 1 tên, hoặc cách nhau bằng dấu phẩy)</label>
-          <textarea id="iMulti" rows="5" placeholder="PS-XCGEH22B-5001&#10;EH22B-5002&#10;5003, 5004"></textarea>
+          <div class="clr-wrap mclr"><textarea id="iMulti" rows="5" placeholder="PS-XCGEH22B-5001&#10;EH22B-5002&#10;5003, 5004"></textarea><button type="button" class="clr" id="bMX" title="Xóa danh sách" aria-label="Xóa danh sách" hidden>✕</button></div>
         </div>
         <div class="btns">
           <button class="btn go" id="bMulti">Hiển thị</button>
           <button class="btn" id="bMAll">Xem tất cả</button>
-          <button class="btn" id="bMClr">Xóa</button>
+          <button class="btn" id="bMClr" type="button" hidden>Xóa</button><button class="btn" id="bMPrint" type="button" title="In layout các support trong danh sách: mỗi sàn 1 trang A3 + bảng toạ độ">In layout</button>
         </div>
         <div id="mRes"></div>
       </section>
@@ -1909,6 +1915,229 @@ void main(){
     try{ const t=localStorage.getItem('cgf3d-theme'); if(t==='dark'||t==='light') apply(t); }catch(e){}
     bT.onclick=()=>{ const t=isDark()?'light':'dark'; try{ localStorage.setItem('cgf3d-theme',t); }catch(e){} apply(t); };
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change',lbl); lbl();
+  })();
+  /* ---------- (16/12/2026) MẶT BẰNG KẾT CẤU GỌN + NÚT "IN LAYOUT" ----------
+     layout\Tao_KetCau_Layout.ps1 lấy MẶT TRÊN dầm từng sàn từ model 3D:
+       khối KCAU: d.<sàn>.s / .ss = đường bao dầm chính / phụ (cm, hệ CAD của 2D) -> THAY nền 2D các sàn SD/CD/ID/MD
+                  (lớp STEEL / STEEL-SEC; bỏ COLUMN, CL cho gọn). Sàn E-House giữ nền cũ.
+                  bb.<support> = [Wmin,Wmax,Nmin,Nmax,Umax] (mm, hộp bao trong model 3D) -> hướng & chiều dài tay đòn.
+       khối KCTR: d.<sàn>.t / .ts = tam giác mặt trên dầm (tô đặc) - chỉ tải khi bấm "In layout".
+     "In layout" (ô Tìm nhiều support): mỗi sàn có support trong danh sách = 1 trang A3 như mẫu EH2
+       (ô vuông = chân/datum, thanh đỏ = tay đòn, số đỏ = 4 số cuối, dòng xanh = khoảng cách đến trục gần nhất + H so với mặt sàn),
+       cuối là bảng toạ độ. Bố cục như bản vẽ PM: Bắc (Platform North) sang TRÁI, Tây xuống dưới.
+     Nút "Xóa" của ô danh sách bỏ đi, thay bằng dấu ✕ trong ô (như ô "Tên piping support"). */
+  async function chunkJson(k){
+    const idx=await ensureIndex(), info=idx.chunks.find(x=>x.d===k); if(!info) return null;
+    let ab=await getFile(info.f);
+    if (st.key){ const u=new Uint8Array(ab); ab=await crypto.subtle.decrypt({name:'AES-GCM',iv:u.slice(0,12)},st.key,u.slice(12)); }
+    ab=await new Response(new Blob([ab]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    return JSON.parse(new TextDecoder().decode(ab));
+  }
+  let kcA=null, kcT=null;
+  const kcau=()=>kcA||(kcA=chunkJson('KCAU').catch(e=>{ console.warn('Không tải được KCAU',e); return null; }));
+  const kctr=()=>kcT||(kcT=chunkJson('KCTR').catch(e=>{ console.warn('Không tải được KCTR',e); return null; }));
+  // nền 2D: thay lớp thép các sàn SD/CD/ID/MD bằng đường bao mặt trên dầm
+  (async()=>{
+    const d=await kcau(); if(!d||!d.d) return;
+    for (const L of LAYOUTS){
+      const g=d.d[L.k]; if(!g||L.eh) continue;
+      let x1=Infinity,y1=Infinity,x2=-Infinity,y2=-Infinity;
+      const mk=a=>{ const p=new Path2D();
+        for (let i=0;i+3<a.length;i+=4){ const ax=a[i]*10,ay=a[i+1]*10,bx=a[i+2]*10,by=a[i+3]*10;
+          p.moveTo(ax,ay); p.lineTo(bx,by);
+          x1=Math.min(x1,ax,bx); x2=Math.max(x2,ax,bx); y1=Math.min(y1,ay,by); y2=Math.max(y2,ay,by); }
+        return p; };
+      L.paths={'STEEL-SEC':mk(g.ss||[]), 'STEEL':mk(g.s||[])};
+      if (x1<x2) L.bbox={x1,y1,x2,y2};
+      L.kc=1;
+    }
+    try{ if(S.mode!=='3d') draw(); }catch(e){}
+  })();
+  // ô Tìm nhiều support: dấu ✕ trong ô thay cho nút "Xóa" (nút cũ vẫn giữ ẩn để dùng lại đúng thao tác xóa của trang 2D)
+  (function(){
+    const ta=$('iMulti'), x=$('bMX'), clr=$('bMClr'); if(!ta||!x||!clr) return;
+    const upd=()=>{ x.hidden=!(ta.value.trim()||S.multi.length||S.mMiss.length); };
+    ta.addEventListener('input',upd);
+    x.addEventListener('click',()=>{ clr.click(); upd(); try{ ta.focus(); }catch(e){} });
+    const mr=$('mRes'); if(mr) new MutationObserver(upd).observe(mr,{childList:true});
+    upd(); setTimeout(upd,800);
+  })();
+  // nút "In layout"
+  (function(){
+    const btn=$('bMPrint'); if(!btn) return;
+    const DIRS={N:['Bắc',-1,0,'←'],S:['Nam',1,0,'→'],W:['Tây',0,1,'↓'],E:['Đông',0,-1,'↑']};   // trên layout: Bắc sang trái, Tây xuống dưới
+    const key=s=>String(s||'').replace(/^\//,'').trim().toUpperCase();
+    const f0=v=>Math.round(v).toLocaleString('en-US');
+    const n2=v=>String(Math.round(v*100)/100);
+    const E=s=>esc(String(s==null?'':s));
+    function arm(q,bb){ const b=bb&&bb[key(q.name)]; if(!b) return null;
+      const e=[['N',b[3]-q.N],['S',q.N-b[2]],['W',b[1]-q.W],['E',q.W-b[0]]].sort((a,c)=>c[1]-a[1])[0];
+      return {d:e[0], L:Math.max(0,e[1]), top:b[4]}; }
+    function deckPage(L, list, au, tr, today){
+      const tos=L.tos, gNs=L.gN.slice().sort((a,c)=>a[1]-c[1]), gWs=L.gW.slice().sort((a,c)=>a[1]-c[1]);
+      const minGN=gNs[0][1], maxGN=gNs[gNs.length-1][1], minGW=gWs[0][1], maxGW=gWs[gWs.length-1][1];
+      const T=tr&&tr.d&&tr.d[L.k], Sg=au&&au.d&&au.d[L.k], G=GEOM[L.g||L.k]||{};
+      const toN=y=>y*10+N0, toW=x=>W0-x*10;          // dữ liệu: cm, hệ CAD (x = W0-W, y = N-N0)
+      let nLo=minGN-2050, nHi=maxGN+2350, wLo=minGW-4425, wHi=maxGW+4575;
+      const scan=a=>{ for (let i=0;i+1<a.length;i+=2){ const n=toN(a[i+1]), w=toW(a[i]);
+        if (n-600<nLo) nLo=n-600; if (n+600>nHi) nHi=n+600; if (w-500<wLo) wLo=w-500; } };
+      if (T){ scan(T.t); scan(T.ts); } else if (Sg){ scan(Sg.s); scan(Sg.ss); } else ['STEEL-SEC','COLUMN','STEEL'].forEach(k=>{ if(G[k]) scan(G[k]); });
+      list.forEach(q=>{ nLo=Math.min(nLo,q.N-3000); nHi=Math.max(nHi,q.N+3000); wLo=Math.min(wLo,q.W-2000); wHi=Math.max(wHi,q.W+2500); });
+      nLo=Math.max(nLo,minGN-9000); nHi=Math.min(nHi,maxGN+9000); wLo=Math.max(wLo,minGW-6500);
+      const BOX={x1:30,y1:42,x2:408,y2:258};
+      const SC=Math.max((nHi-nLo)/(BOX.x2-BOX.x1),(wHi-wLo)/(BOX.y2-BOX.y1));   // mm thật / mm giấy
+      const X=n=>BOX.x1+(nHi-n)/SC, Y=w=>BOX.y1+(w-wLo)/SC;
+      const o=[];
+      const A=(t,a,txt)=>{ let s='<'+t; for (const k in a){ const v=a[k]; s+=' '+k+'="'+(typeof v==='number'?n2(v):v)+'"'; } o.push(txt==null?s+'/>':s+'>'+E(txt)+'</'+t+'>'); };
+      // khung + tiêu đề
+      A('rect',{x:6,y:6,width:408,height:285,fill:'none',stroke:'#333','stroke-width':.35});
+      A('text',{x:12,y:15,'font-size':5,'font-weight':700},'MẶT BẰNG SÀN '+L.k+' ('+String(L.name).toUpperCase()+') - TOS EL (+)'+(tos/1000).toFixed(3));
+      A('text',{x:12,y:21,'font-size':3,fill:'#d50000','font-weight':700},'LAYOUT SUPPORT - '+list.length+' support');
+      A('text',{x:12,y:25.5,'font-size':2.3,fill:'#555'},'Toạ độ DATUM: bản vẽ support  ·  kết cấu & hướng tay đòn: model 3D '+((au&&au.model)||'')+'  ·  in '+today+'  ·  N.T.S');
+      // kết cấu (cắt theo khung)
+      o.push('<defs><clipPath id="cp-'+L.k+'"><rect x="'+BOX.x1+'" y="'+BOX.y1+'" width="'+(BOX.x2-BOX.x1)+'" height="'+(BOX.y2-BOX.y1)+'"/></clipPath></defs><g clip-path="url(#cp-'+L.k+')">');
+      const tri=(a,col)=>{ let d='';
+        for (let i=0;i+5<a.length;i+=6){
+          let p=[[X(toN(a[i+1])),Y(toW(a[i]))],[X(toN(a[i+3])),Y(toW(a[i+2]))],[X(toN(a[i+5])),Y(toW(a[i+4]))]];
+          // mặt trên + mặt dưới cánh dầm có chiều vòng ngược nhau -> đưa về cùng chiều để tô không bị triệt tiêu
+          if ((p[1][0]-p[0][0])*(p[2][1]-p[0][1])-(p[1][1]-p[0][1])*(p[2][0]-p[0][0])<0) p=[p[0],p[2],p[1]];
+          d+='M'+n2(p[0][0])+' '+n2(p[0][1])+'L'+n2(p[1][0])+' '+n2(p[1][1])+'L'+n2(p[2][0])+' '+n2(p[2][1])+'Z'; }
+        if (d) o.push('<path d="'+d+'" fill="'+col+'" stroke="'+col+'" stroke-width=".05"/>'); };
+      const seg=(a,col,w)=>{ let d='';
+        for (let i=0;i+3<a.length;i+=4) d+='M'+n2(X(toN(a[i+1])))+' '+n2(Y(toW(a[i])))+'L'+n2(X(toN(a[i+3])))+' '+n2(Y(toW(a[i+2])));
+        if (d) o.push('<path d="'+d+'" fill="none" stroke="'+col+'" stroke-width="'+w+'"/>'); };
+      if (T){ tri(T.ts||[],'#d6d6d6'); tri(T.t||[],'#7a7a7a'); }
+      else if (Sg){ seg(Sg.ss||[],'#bdbdbd',.15); seg(Sg.s||[],'#555',.25); }
+      else { seg(G['STEEL-SEC']||[],'#bdbdbd',.15); seg(G.COLUMN||[],'#777',.2); seg(G.STEEL||[],'#555',.25); }
+      o.push('</g>');
+      // lưới trục + bong bóng + kích thước
+      const R=3.2, by=31, bx=13, gy2=Y(Math.min(wHi-2000,maxGW+2500)), gx2=X(nLo+400), GC='#1b5e20';
+      gNs.forEach(([k,n])=>{ A('line',{x1:X(n),y1:by+R,x2:X(n),y2:gy2,stroke:GC,'stroke-width':.18,'stroke-dasharray':'4 1 .6 1'});
+        A('circle',{cx:X(n),cy:by,r:R,fill:'#fff',stroke:GC,'stroke-width':.3});
+        A('text',{x:X(n),y:by+1.15,'font-size':k.length>1?2.6:3.2,'text-anchor':'middle','font-weight':700,fill:GC},k); });
+      gWs.forEach(([k,w])=>{ A('line',{x1:bx+R,y1:Y(w),x2:gx2,y2:Y(w),stroke:GC,'stroke-width':.18,'stroke-dasharray':'4 1 .6 1'});
+        A('circle',{cx:bx,cy:Y(w),r:R,fill:'#fff',stroke:GC,'stroke-width':.3});
+        A('text',{x:bx,y:Y(w)+1.15,'font-size':k.length>1?2.6:3.2,'text-anchor':'middle','font-weight':700,fill:GC},k); });
+      const dy=BOX.y1-2.5, dx=bx+R+3.5;
+      for (let i=0;i<gNs.length-1;i++){ const a=X(gNs[i][1]), b=X(gNs[i+1][1]);
+        A('line',{x1:a,y1:dy,x2:b,y2:dy,stroke:'#333','stroke-width':.15});
+        [a,b].forEach(x=>A('line',{x1:x-.7,y1:dy+.7,x2:x+.7,y2:dy-.7,stroke:'#333','stroke-width':.25}));
+        A('text',{x:(a+b)/2,y:dy-.8,'font-size':2.2,'text-anchor':'middle',fill:'#333'},f0(gNs[i+1][1]-gNs[i][1])); }
+      for (let i=0;i<gWs.length-1;i++){ const a=Y(gWs[i][1]), b=Y(gWs[i+1][1]), cx=dx-.8, cy=(a+b)/2;
+        A('line',{x1:dx,y1:a,x2:dx,y2:b,stroke:'#333','stroke-width':.15});
+        [a,b].forEach(y=>A('line',{x1:dx-.7,y1:y+.7,x2:dx+.7,y2:y-.7,stroke:'#333','stroke-width':.25}));
+        A('text',{x:cx,y:cy,'font-size':2.2,'text-anchor':'middle',fill:'#333',transform:'rotate(-90 '+n2(cx)+' '+n2(cy)+')'},f0(gWs[i+1][1]-gWs[i][1])); }
+      // Platform North (sang trái)
+      A('line',{x1:392,y1:15,x2:372,y2:15,stroke:'#111','stroke-width':.5});
+      o.push('<path d="M370 15 L375 12.6 L375 17.4 Z" fill="#111"/>');
+      A('text',{x:382,y:21,'font-size':2.4,'text-anchor':'middle','font-weight':700},'PLATFORM NORTH');
+      // support: chân + tay đòn + nhãn (xếp nhãn tránh chồng, vùng dày xếp trước)
+      const BW=1.0, SQ=1.9, FS1=2.8, FS2=2.05, placed=[];
+      const pts=list.map(q=>{ const p={q, x:X(q.N), y:Y(q.W), a:arm(q,au&&au.bb)};
+        p.len=p.a?Math.max(3.5,p.a.L/SC):0; return p; });
+      pts.forEach(p=>{ placed.push({x1:p.x-SQ,y1:p.y-SQ,x2:p.x+SQ,y2:p.y+SQ});
+        if (p.a){ const d=DIRS[p.a.d], ex=p.x+d[1]*p.len, ey=p.y+d[2]*p.len;
+          placed.push({x1:Math.min(p.x,ex)-BW,y1:Math.min(p.y,ey)-BW,x2:Math.max(p.x,ex)+BW,y2:Math.max(p.y,ey)+BW}); } });
+      const hit=b=>placed.some(o2=>b.x1<o2.x2&&b.x2>o2.x1&&b.y1<o2.y2&&b.y2>o2.y1);
+      pts.forEach(p=>p.k=pts.filter(r=>Math.hypot(r.x-p.x,r.y-p.y)<12).length);
+      const lab=[];
+      for (const p of pts.slice().sort((a,b)=>b.k-a.k)){
+        const q=p.q, t1=q.short||shortName(q.name);
+        const t2=q.gn.n+':'+f0(Math.abs(q.gn.d))+' '+q.gw.n+':'+f0(Math.abs(q.gw.d))+(q.U==null?'':' H:'+f0(q.U-tos));
+        const w=Math.max(t1.length*FS1*.6,t2.length*FS2*.55)+.6, h=FS1+FS2+.9;
+        let best=null;
+        for (const rad of [3.2,4.6,6.2,8.2,10.5,13.5,17,21,26,32,39,47]){
+          for (let a=0;a<16&&!best;a++){
+            const ang=a*Math.PI/8+(Math.round(rad)%2?.2:0), cx=p.x+Math.cos(ang)*rad, cy=p.y+Math.sin(ang)*rad;
+            const b={x1:cx-w/2,y1:cy-h/2,x2:cx+w/2,y2:cy+h/2};
+            if (b.x1<BOX.x1||b.x2>BOX.x2||b.y1<BOX.y1||b.y2>BOX.y2+6) continue;
+            if (!hit(b)) best=b; }
+          if (best) break; }
+        if (!best) best={x1:p.x+2,y1:p.y+2,x2:p.x+2+w,y2:p.y+2+h};
+        placed.push(best); lab.push({p,b:best,t1,t2});
+      }
+      for (const l of lab){ const ex=Math.max(l.b.x1,Math.min(l.p.x,l.b.x2)), ey=Math.max(l.b.y1,Math.min(l.p.y,l.b.y2));
+        if (Math.hypot(ex-l.p.x,ey-l.p.y)>2) A('line',{x1:l.p.x,y1:l.p.y,x2:ex,y2:ey,stroke:'#d50000','stroke-width':.15,'stroke-dasharray':'.6 .4'}); }
+      for (const l of lab){
+        A('rect',{x:l.b.x1,y:l.b.y1,width:l.b.x2-l.b.x1,height:l.b.y2-l.b.y1,fill:'#fff','fill-opacity':.85});
+        A('text',{x:l.b.x1+.3,y:l.b.y1+FS1-.1,'font-size':FS1,'font-weight':700,fill:'#d50000'},l.t1);
+        A('text',{x:l.b.x1+.3,y:l.b.y1+FS1+FS2+.3,'font-size':FS2,fill:'#1565c0'},l.t2); }
+      for (const p of pts){
+        if (p.a){ const d=DIRS[p.a.d];
+          A('rect',{x:Math.min(p.x,p.x+d[1]*p.len)-(d[1]?0:BW/2),y:Math.min(p.y,p.y+d[2]*p.len)-(d[2]?0:BW/2),width:d[1]?p.len:BW,height:d[2]?p.len:BW,fill:'#d50000'}); }
+        A('rect',{x:p.x-SQ/2,y:p.y-SQ/2,width:SQ,height:SQ,fill:'#fff',stroke:'#d50000','stroke-width':.35}); }
+      // ghi chú (như mẫu EH2) + chú giải
+      const ny=268, noArm=pts.filter(p=>!p.a).length;
+      A('line',{x1:6,y1:ny-5,x2:414,y2:ny-5,stroke:'#333','stroke-width':.25});
+      ['GHI CHU CHAM DIEM SUPPORT:',
+       'So do = 4 so cuoi ten support (toa do DATUM tu ban ve detail).  Thanh do = tay doi cua support, o vuong = chan dung (datum); thanh chi huong tay doi.'+(noArm?'  ('+noArm+' support chua co trong model 3D: khong co thanh tay doi)':''),
+       'Dong xanh: khoang cach NHO NHAT (mm) den truc so gan nhat va truc chu gan nhat;  H = chieu cao DATUM tu mat san '+L.k+' (TOS EL +'+(tos/1000).toFixed(3)+').',
+       'Moc: '+gNs.map(g=>g[0]+'=N'+g[1]).join(' ')+' | '+gWs.map(g=>g[0]+'=W'+g[1]).join(' ')
+      ].forEach((t,i)=>A('text',{x:12,y:ny+i*4.6,'font-size':i?2.5:2.8,'font-weight':i?400:700,fill:i?'#222':'#d50000'},t));
+      const lx=318;
+      if (T){ A('rect',{x:lx,y:ny-2.2,width:7,height:2.6,fill:'#7a7a7a'}); A('rect',{x:lx,y:ny+2.4,width:7,height:2.6,fill:'#d6d6d6'}); }
+      else { A('line',{x1:lx,y1:ny-.9,x2:lx+7,y2:ny-.9,stroke:'#555','stroke-width':.4}); A('line',{x1:lx,y1:ny+3.7,x2:lx+7,y2:ny+3.7,stroke:'#bdbdbd','stroke-width':.3}); }
+      A('text',{x:lx+9,y:ny,'font-size':2.3},'Dầm chính (mặt trên)'); A('text',{x:lx+9,y:ny+4.6,'font-size':2.3},'Dầm phụ / dầm đỡ sàn');
+      A('rect',{x:lx+2.5,y:ny+8.6,width:5,height:BW,fill:'#d50000'});
+      A('rect',{x:lx+2.5-SQ/2,y:ny+9.1-SQ/2,width:SQ,height:SQ,fill:'#fff',stroke:'#d50000','stroke-width':.35});
+      A('text',{x:lx+9,y:ny+9.9,'font-size':2.3},'Support: chân (datum) + tay đòn');
+      A('line',{x1:lx,y1:ny+13.6,x2:lx+7,y2:ny+13.6,stroke:GC,'stroke-width':.25,'stroke-dasharray':'4 1 .6 1'}); A('text',{x:lx+9,y:ny+14.5,'font-size':2.3},'Trục lưới');
+      return {svg:'<div class="pg"><svg viewBox="0 0 420 297" xmlns="http://www.w3.org/2000/svg" font-family="Arial, Helvetica, sans-serif">'+o.join('')+'</svg></div>', pts};
+    }
+    function buildHtml(au, tr){
+      const today=new Date().toLocaleDateString('vi-VN');
+      const groups=LAYOUTS.map(L=>({L, list:S.multi.filter(q=>q.lay===L)})).filter(g=>g.list.length);
+      const rev=new Map(); for (const r of SUPS) if (r&&r[0]) rev.set(key(r[0]), r[1]||'');
+      let pages='', rows='', i=0;
+      for (const g of groups){
+        const pg=deckPage(g.L, g.list, au, tr, today); pages+=pg.svg;
+        for (const p of pg.pts){ const q=p.q, a=p.a, tos=g.L.tos; i++;
+          const sn=st.stat?STAT[statCode(st.stat.get(key(q.name)))]:null;
+          rows+='<tr><td>'+i+'</td><td><b style="color:#d50000">'+E(q.short||shortName(q.name))+'</b></td><td class="l"><b>'+E(q.name)+'</b></td><td>'+E(rev.get(key(q.name))||'')+'</td><td>'+E(g.L.k)+'</td>'+
+            '<td>'+f0(q.N)+'</td><td>'+f0(q.W)+'</td><td>'+(q.U==null?'':'+'+f0(q.U))+'</td>'+
+            '<td><b>'+E(q.gn.n)+'</b></td><td>'+f0(Math.abs(q.gn.d))+'</td><td><b>'+E(q.gw.n)+'</b></td><td>'+f0(Math.abs(q.gw.d))+'</td>'+
+            '<td><b>'+(q.U==null?'':f0(q.U-tos))+'</b></td><td>'+(a?f0(a.top-tos):'')+'</td>'+
+            '<td style="font-size:12pt;line-height:1;color:#d50000"><b>'+(a?DIRS[a.d][3]:'')+'</b></td><td>'+(a?f0(a.L):'')+'</td><td class="l">'+(sn?E(sn.n):'')+'</td></tr>'; }
+      }
+      const H=['#','Số đánh dấu','Support','Rev','Sàn','N','W','EL DATUM','Trục số','K/c (mm)','Trục chữ','K/c (mm)','Cao từ mặt sàn (mm)','Đỉnh support từ mặt sàn (mm)','Chiều tay đòn (như trên layout)','L tay đòn (mm)','Tình trạng'];
+      const tbl='<div class="pg tb"><h1>Layout support - toạ độ đến trục gần nhất &amp; chiều support</h1>'+
+        '<div class="sub">'+S.multi.length+' support · sàn: '+groups.map(g=>g.L.k+' ('+g.list.length+')').join(', ')+' · kết cấu: model 3D '+E((au&&au.model)||'')+' · in '+today+'</div>'+
+        '<table><thead><tr>'+H.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table>'+
+        '<div class="note">Chiều tay đòn: mũi tên chỉ đúng chiều thanh đỏ trên layout (Bắc = Platform North, sang trái; Tây xuống dưới). Cao từ mặt sàn = EL DATUM − TOS sàn. '+
+        'Đỉnh support = điểm cao nhất của support trong model 3D, so với mặt sàn. L tay đòn = khoảng cách ngang từ DATUM đến mép xa nhất của support theo chiều tay đòn (model 3D).'+
+        (S.mMiss.length?'<br>Không tìm thấy: '+S.mMiss.map(E).join(', '):'')+'</div></div>';
+      const css='@page{size:420mm 297mm;margin:0}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}'+
+        'body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#111;background:#777}'+
+        '.pg{width:420mm;height:297mm;position:relative;overflow:hidden;background:#fff;margin:8mm auto;page-break-after:always;box-shadow:0 2px 10px rgba(0,0,0,.4)}.pg:last-child{page-break-after:auto}'+
+        '.pg svg{position:absolute;left:0;top:0;width:420mm;height:296.9mm}.tb{padding:10mm 12mm;height:auto;min-height:297mm;overflow:visible}'+
+        'h1{font-size:15pt;margin:0 0 2mm}.sub{font-size:9pt;color:#444;margin-bottom:4mm}table{border-collapse:collapse;width:100%;font-size:8pt}'+
+        'th,td{border:.2mm solid #999;padding:.8mm 1.4mm;text-align:center;white-space:nowrap}th{background:#e8e8e8}td.l{text-align:left}tr:nth-child(even) td{background:#f7f7f7}'+
+        'thead{display:table-header-group}tr{page-break-inside:avoid}.note{font-size:8pt;color:#333;margin-top:3mm;line-height:1.45}'+
+        '.bar{position:sticky;top:0;z-index:5;background:#222;color:#fff;padding:8px 12px;font:14px Arial,sans-serif;display:flex;gap:12px;align-items:center;flex-wrap:wrap}'+
+        '.bar button{font:600 14px Arial,sans-serif;padding:8px 16px;border:0;border-radius:4px;background:#8740CC;color:#fff;cursor:pointer}'+
+        '@media print{body{background:#fff}.bar{display:none}.pg{margin:0;box-shadow:none}}';
+      return '<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
+        '<title>Layout support - '+groups.map(g=>g.L.k).join(', ')+'</title><style>'+css+'</style></head><bo'+'dy>'+   // (tách chữ: Build_Web3D cần thẻ body của trang là duy nhất)
+        '<div class="bar"><button type="button" onclick="print()">In / Lưu PDF</button><span>Khổ A3 ngang · '+groups.length+' trang mặt bằng + bảng · '+S.multi.length+' support</span></div>'+
+        pages+tbl+'<script>addEventListener("load",function(){setTimeout(function(){try{print()}catch(e){}},500)})<\/script></body></html>';
+    }
+    btn.addEventListener('click', async()=>{
+      if (!S.multi.length){ toast('Chưa có kết quả - bấm "Hiển thị" trước'); return; }
+      const test=window.__cgfTestLayout;            // chỉ dùng khi kiểm tra tự động
+      const w=test?null:window.open('','_blank');
+      if (!test&&!w){ toast('Trình duyệt chặn cửa sổ mới - cho phép pop-up rồi bấm lại'); return; }
+      if (w) w.document.write('<!doctype html><meta charset="utf-8"><title>Đang chuẩn bị layout…</title><p style="font:16px Arial,sans-serif;padding:24px">Đang chuẩn bị layout…</p>');
+      btn.disabled=true;
+      try{
+        const r=await Promise.all([kcau(),kctr()]);
+        const html=buildHtml(r[0],r[1]);
+        if (test){ test(html); return; }
+        w.document.open(); w.document.write(html); w.document.close();
+      }catch(e){
+        console.error(e); toast('Không tạo được layout');
+        if (w){ try{ w.document.body.innerHTML='<p style="font:16px Arial,sans-serif;padding:24px">Không tạo được layout: '+E(e&&e.message||e)+'</p>'; }catch(_){} }
+      }finally{ btn.disabled=false; }
+    });
   })();
   new ResizeObserver(()=>{ if(S.mode==='3d'){ size(); st.dirty=true; loop(); } }).observe(vp);
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{ st.dirty=true; loop(); });
